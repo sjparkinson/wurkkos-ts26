@@ -5,6 +5,6 @@
 # aren't needed to build; they're here so the objdump in docs/toolchain.md
 # and the editor's language server match the pinned nightly.
 [toolchain]
-channel = "nightly-2026-11-12"
+channel = "nightly-2026-12-01"
 components = ["rust-src", "rustfmt", "clippy", "llvm-tools", "rust-analyzer"]
 profile = "minimal"
