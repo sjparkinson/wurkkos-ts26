@@ -25,6 +25,8 @@ A newer revision will fail the check. That's fine if you want it, but rename the
 | `DS80000886C-attiny1614-16-17-errata.pdf` | [Silicon errata and datasheet clarifications](https://ww1.microchip.com/downloads/en/DeviceDoc/ATtiny1614-16-17-SilConErrataClarif-DS80000886C.pdf) | Overrides the datasheet. Check it for any peripheral you touch, TCA0 and the ADC especially |
 | `DS40002198C-avr-instruction-set.pdf` | [AVR instruction set manual](https://ww1.microchip.com/downloads/aemDocuments/documents/MCU08/ProductDocuments/ReferenceManuals/AVR-InstructionSet-Manual-DS40002198.pdf) | Instruction encodings and cycle counts (AVRxt column) for reading `cargo xtask hex` output, such as how long the PWM update in an interrupt takes. The older `/en/DeviceDoc/` URL serves revision B |
 
+Revision C doesn't list an erratum that Microchip has for sibling chips, "Write Operation Lost if Consecutive Writes to Specific Address Spaces". It's in the errata for the [ATtiny417/814/816/817](https://ww1.microchip.com/downloads/aemDocuments/documents/MCU08/ProductDocuments/Errata/ATtiny417-814-816-817-SilConErrataClarif-DS80000934.pdf) (DS80000934B) and the ATtiny3216/3217 (DS80000887C). A store to address 64 or above straight before a store to `SLPCTRL.CTRLA`, or to an address below 64 such as `VPORTB.OUT`, loses the second one. It likely applies to the 1616 too, unconfirmed.
+
 ## App notes
 
 | File | Document | What it's for here |
