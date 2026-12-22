@@ -27,6 +27,7 @@ pub fn check(elf: &Elf) -> Result<(), String> {
         .ok_or(".text isn't in the flash image")?;
     protected_writes(text)?;
     sleeps(text)?;
+    sleep_mode_writes(text)?;
     no_panics(elf.symbols())
 }
 
@@ -240,6 +241,37 @@ fn sleeps(text: &[u8]) -> Result<usize, String> {
     Ok(found)
 }
 
+const SLPCTRL_CTRLA: u16 = int::u16_of(addr::SLPCTRL_CTRLA);
+const FIRST_LOSING_ADDRESS: u16 = 64;
+
+/// DS80000887C, unconfirmed on this chip: a store to 64 or above loses a write
+/// to SLPCTRL.CTRLA or below 64 straight after it. A pointer could be anywhere.
+fn sleep_mode_writes(text: &[u8]) -> Result<usize, String> {
+    let (mut found, mut after_a_store) = (0_usize, false);
+    for (at, w, after) in instructions(text) {
+        let direct = after.filter(|_| is_sts(w));
+        if let Some(address) = direct
+            && after_a_store
+            && (address == SLPCTRL_CTRLA || address < FIRST_LOSING_ADDRESS)
+        {
+            return Err(format!(
+                "the write to {address:#04x} at {at:#06x} comes straight after another store, \
+                 which likely loses it, so it needs a `nop` in between"
+            ));
+        }
+        if direct == Some(SLPCTRL_CTRLA) {
+            found = found.saturating_add(1);
+        }
+        after_a_store = is_indirect_store(w) || direct.is_some_and(|a| a >= FIRST_LOSING_ADDRESS);
+    }
+    if found == 0 {
+        return Err(
+            "no `sts` to SLPCTRL.CTRLA in .text, but hw::prepare_sleep should have one".into(),
+        );
+    }
+    Ok(found)
+}
+
 fn instructions(text: &[u8]) -> impl Iterator<Item = (usize, u16, Option<u16>)> {
     let mut words = text
         .as_chunks()
@@ -283,10 +315,22 @@ const fn is_st_z(w: u16) -> bool {
     w & 0xFE0F == 0x8200
 }
 
+/// `sts k, Rr` is 1001 001r rrrr 0000, then k.
+const fn is_sts(w: u16) -> bool {
+    w & 0xFE0F == 0x9200
+}
+
+/// `st` and `std` through Y or Z are 10q0 qq1r rrrr yqqq. `st` that moves its
+/// pointer, or goes through X, is 1001 001r rrrr and one of these.
+const fn is_indirect_store(w: u16) -> bool {
+    w & 0xD200 == 0x8200
+        || w & 0xFE00 == 0x9200 && matches!(w & 0xF, 0x1 | 0x2 | 0x9 | 0xA | 0xC..=0xE)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::avr::asm::{NOP, RETI, bytes, jmp};
+    use crate::avr::asm::{NOP, RETI, bytes, jmp, sts};
 
     const OUT_CCP_R24: u16 = 0xBF84; // out 0x34, r24
     const ST_Z_R25: u16 = 0x8390; // st Z, r25
@@ -565,6 +609,93 @@ mod tests {
     fn a_sleep_in_the_address_word_of_an_instruction_is_not_one() {
         let text = bytes([0x9180, SLEEP, SEI, SLEEP]);
         assert_eq!(sleeps(&text), Ok(1));
+    }
+
+    const LOW: u16 = FIRST_LOSING_ADDRESS - 1;
+    const RJMP_NEXT: u16 = 0xC000;
+
+    fn sleep_mode_written_after(before: &[u16]) -> Result<usize, String> {
+        let write = sts(24, SLPCTRL_CTRLA);
+        sleep_mode_writes(&bytes(before.iter().copied().chain(write)))
+    }
+
+    #[test]
+    fn rejects_a_sleep_mode_write_straight_after_a_store_that_could_lose_it() {
+        for address in [FIRST_LOSING_ADDRESS, SLPCTRL_CTRLA, 0x431, 0x3800] {
+            let err = sleep_mode_written_after(&sts(1, address)).unwrap_err();
+            assert!(err.contains("0x0004"), "{address:#06x}: {err}");
+        }
+        for (store, name) in [
+            (ST_Z_R25, "st Z, r25"),
+            (0x8388, "st Y, r24"),
+            (0xAFFF, "std Y+63, r31"),
+            (0x8391, "std Z+1, r25"),
+            (0xA380, "std Z+32, r24"),
+            (0x9381, "st Z+, r24"),
+            (0x9382, "st -Z, r24"),
+            (0x9389, "st Y+, r24"),
+            (0x938A, "st -Y, r24"),
+            (0x938C, "st X, r24"),
+            (0x938D, "st X+, r24"),
+            (0x938E, "st -X, r24"),
+        ] {
+            let err = sleep_mode_written_after(&[store]).unwrap_err();
+            assert!(err.contains("0x0002"), "{name}: {err}");
+        }
+    }
+
+    #[test]
+    fn rejects_a_low_write_straight_after_a_store_that_could_lose_it() {
+        let boost_enable = int::u16_of(addr::VPORTB_OUT);
+        for address in [boost_enable, LOW] {
+            let low = sts(1, address);
+            for store in [sts(1, 0x431).to_vec(), vec![ST_Z_R25]] {
+                let err = sleep_mode_written_after(&[&store, &low[..]].concat()).unwrap_err();
+                assert!(err.contains(&format!("{address:#04x}")), "{err}");
+                let apart = [&store, &[NOP][..], &low[..]].concat();
+                assert_eq!(sleep_mode_written_after(&apart), Ok(1));
+            }
+        }
+    }
+
+    #[test]
+    fn accepts_a_sleep_mode_write_with_anything_between_it_and_a_store() {
+        let [store, address] = sts(1, 0x431);
+        for between in [NOP, RJMP_NEXT] {
+            let written = sleep_mode_written_after(&[store, address, between]);
+            assert_eq!(written, Ok(1), "{between:#06x}");
+            assert_eq!(sleep_mode_written_after(&[ST_Z_R25, between]), Ok(1));
+        }
+    }
+
+    #[test]
+    fn accepts_a_sleep_mode_write_straight_after_what_isnt_a_store_that_could_lose_it() {
+        assert_eq!(sleep_mode_written_after(&[]), Ok(1));
+        assert_eq!(sleep_mode_written_after(&sts(1, LOW)), Ok(1));
+        for (other, name) in [
+            (OUT_CCP_R24, "out 0x34, r24"),
+            (0x8180, "ld r24, Z"),
+            (0x918C, "ld r24, X"),
+            (0x938F, "push r24"),
+        ] {
+            assert_eq!(sleep_mode_written_after(&[other]), Ok(1), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_store_in_an_address_word_is_not_one_before_a_sleep_mode_write() {
+        assert_eq!(sleep_mode_written_after(&[0x9180, ST_Z_R25]), Ok(1));
+        let [write, address] = sts(24, SLPCTRL_CTRLA);
+        let hidden = bytes([0x9180, write, address, NOP]);
+        assert!(sleep_mode_writes(&hidden).is_err(), "none found");
+    }
+
+    #[test]
+    fn insists_on_at_least_one_sleep_mode_write() {
+        for text in [vec![NOP], sts(24, 0x431).to_vec(), vec![0x9380]] {
+            let err = sleep_mode_writes(&bytes(text)).unwrap_err();
+            assert!(err.contains("no `sts`"), "{err}");
+        }
     }
 
     #[test]

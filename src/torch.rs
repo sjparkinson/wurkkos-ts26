@@ -5,7 +5,7 @@ use crate::ramp::{self, Output};
 use crate::selftest::Faults;
 use crate::sensors::Convert;
 use crate::temp::Calibration;
-use crate::ui::{Aux, Mode, Ui};
+use crate::ui::{Aux, Mode, ONE_H, Ui};
 
 // All five are unmeasured on this torch.
 pub const SHOW_TICKS: u16 = 5 * TICKS_PER_SECOND;
@@ -59,6 +59,9 @@ impl Torch {
         if let Some(event) = event {
             let press = matches!(event, Event::Click(_) | Event::Hold { ticks: 0, .. });
             if self.limits.health() == Health::Good || self.level() > 0 {
+                if event == ONE_H {
+                    self.ui.ramp_from(self.limits.level());
+                }
                 self.ui.handle(event);
                 if press && self.ui.mode() == Mode::Lockout {
                     self.showing = LOCKED_TICKS;
@@ -1234,6 +1237,75 @@ mod tests {
         assert_eq!(torch.ui.output_level(), CEILING);
     }
 
+    fn hold_starts(torch: &mut Rig) -> (u8, u16) {
+        for _ in 0..=HOLD_TICKS + 2 {
+            let before = (torch.level(), torch.limits.position());
+            if torch.tick(true) == Some(ONE_H) {
+                return before;
+            }
+        }
+        panic!("never a 1H")
+    }
+
+    #[test]
+    fn a_1h_while_heat_holds_the_light_down_moves_it_on_the_first_tick() {
+        let mut torch = Rig::default();
+        at_the_top(&mut torch);
+        torch.adc.temperature = temperature_reading(thermal::celsius(80));
+        run(&mut torch, false, 120 * TICKS_PER_SECOND);
+        hold_starts(&mut torch);
+        assert_eq!(torch.level(), thermal::FLOOR - 1);
+        run(&mut torch, true, 8);
+        run(&mut torch, false, RELEASE_TICKS + 1);
+        assert_eq!(torch.level(), thermal::FLOOR - 10);
+        torch.adc.temperature = temperature_reading(thermal::celsius(25));
+        run(&mut torch, false, 120 * TICKS_PER_SECOND);
+        assert_eq!(torch.level(), thermal::FLOOR - 10, "stays where it was put");
+    }
+
+    #[test]
+    fn a_1h_while_heat_fades_the_light_starts_from_the_ceiling_and_not_the_fade() {
+        let mut torch = Rig::default();
+        at_the_top(&mut torch);
+        torch.adc.temperature = temperature_reading(thermal::celsius(80));
+        run(&mut torch, false, 3 * TICKS_PER_SECOND);
+        let (level, position) = hold_starts(&mut torch);
+        assert!(level > thermal::FLOOR && level < CEILING, "{level}");
+        assert!(position / ramp::FRACTION > u16::from(level), "{position}");
+        assert_eq!(torch.ui.output_level(), level - 1);
+    }
+
+    #[test]
+    fn a_1h_as_soon_as_a_click_turns_it_on_starts_from_the_level_it_came_on_at() {
+        let mut torch = Rig::default();
+        run(&mut torch, true, 4);
+        while torch.level() == 0 {
+            torch.tick(false);
+        }
+        run(&mut torch, false, RELEASE_TICKS);
+        hold_starts(&mut torch);
+        assert_eq!(torch.ui.output_level(), ON_LEVEL + 1);
+        assert_eq!(torch.level(), ON_LEVEL + 1);
+    }
+
+    #[test]
+    fn a_1h_with_the_cell_fading_it_under_the_floor_never_brightens_it() {
+        let mut torch = Rig::default();
+        click(&mut torch);
+        torch.adc.voltage = voltage_reading(285);
+        while torch.level() >= ui::FLOOR - 5 {
+            torch.tick(false);
+        }
+        let mut last = torch.level();
+        while last > 0 {
+            torch.tick(true);
+            assert!(torch.level() <= last, "{last} to {}", torch.level());
+            let asked = torch.ui.output_level();
+            assert!(asked == 0 || asked >= ui::FLOOR, "{asked}");
+            last = torch.level();
+        }
+    }
+
     #[test]
     fn a_switch_held_from_power_on_lights_the_floor_and_stays_there() {
         let mut torch = Rig::default();
@@ -1416,7 +1488,7 @@ mod tests {
     }
 
     impl Model {
-        fn handle(&mut self, event: Event) {
+        fn handle(&mut self, event: Event, level: u8) {
             match (self.mode, event) {
                 (Mode::Off | Mode::On, TWO_H) => self.mode = Mode::Lockout,
                 (Mode::Off, Event::Click(1)) => {
@@ -1439,7 +1511,10 @@ mod tests {
                     self.mode = Mode::Off;
                 }
                 (Mode::On, Event::Hold { clicks: 0, ticks }) => {
-                    self.up ^= ticks == 0;
+                    if ticks == 0 {
+                        self.up = !self.up;
+                        self.asked = self.asked.min(level).max(ui::FLOOR);
+                    }
                     self.asked = if self.up {
                         (self.asked + 1).min(CEILING)
                     } else {
@@ -1572,7 +1647,7 @@ mod tests {
             if let Some(event) = event {
                 let press = matches!(event, Event::Click(_) | Event::Hold { ticks: 0, .. });
                 if health_before == Health::Good || level_before > 0 {
-                    model.handle(event);
+                    model.handle(event, level_before);
                     if press && model.mode == Mode::Lockout {
                         model.red_until = t + u32::from(LOCKED_TICKS);
                     }

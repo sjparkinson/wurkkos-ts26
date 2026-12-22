@@ -8,6 +8,11 @@ pub const ON_LEVEL: u8 = 52;
 
 const _: () = assert!(FLOOR >= 1 && FLOOR < ON_LEVEL && ON_LEVEL < CEILING);
 
+pub const ONE_H: Event = Event::Hold {
+    clicks: 0,
+    ticks: 0,
+};
+
 pub const TWO_H: Event = Event::Hold {
     clicks: 1,
     ticks: 0,
@@ -103,6 +108,10 @@ impl Ui {
             self.mode = Mode::Lockout;
         }
         locks
+    }
+
+    pub fn ramp_from(&mut self, lit: u8) {
+        self.level = self.level.min(lit).max(FLOOR);
     }
 
     pub fn handle(&mut self, event: Event) {
@@ -266,6 +275,27 @@ mod tests {
         assert_eq!(ui.output_level(), ON_LEVEL + 6);
         hold_for(&mut ui, 0, 2);
         assert_eq!(ui.output_level(), ON_LEVEL + 8);
+    }
+
+    #[test]
+    fn a_ramp_starts_from_a_lower_level_that_was_lit_but_never_a_higher_one() {
+        for (lit, from) in [(ON_LEVEL - 20, ON_LEVEL - 20), (CEILING, ON_LEVEL)] {
+            let mut ui = Ui::new();
+            ui.handle(Event::Click(1));
+            ui.ramp_from(lit);
+            hold_for(&mut ui, 0, 10);
+            assert_eq!(ui.output_level(), from + 10, "{lit}");
+        }
+    }
+
+    #[test]
+    fn a_ramp_never_starts_under_the_floor() {
+        for lit in 0..FLOOR {
+            let mut ui = Ui::new();
+            ui.handle(Event::Click(1));
+            ui.ramp_from(lit);
+            assert_eq!(ui.output_level(), FLOOR, "{lit}");
+        }
     }
 
     #[test]

@@ -2,8 +2,8 @@
 # PostToolUse hook on Edit and Write. Lints the file that changed and, on a
 # problem, exits 2 so stderr goes back to Claude to fix.
 #
-#   .rs  rustfmt --check, then the host's clippy. The firmware and link probe
-#        mains get the AVR target's clippy too, and src/avr/ gets only the
+#   .rs  rustfmt --check, then the host's clippy. The firmware's main and the
+#        examples get the AVR target's clippy too, and src/avr/ gets only the
 #        AVR's, since the host never compiles that code.
 #   .rb  ruby -wc
 #   .github/workflows/*.yml  gh actions-lock --verify-local (lockfile coverage)
@@ -14,7 +14,7 @@ require "open3"
 # Everything in here is AVR-only, so the host build never sees it.
 AVR_ONLY = "src/avr/"
 # AVR code beside a host stub, so these want both clippies.
-AVR_TOO = %w[src/main.rs examples/link.rs].freeze
+AVR_TOO = %w[src/main.rs examples/].freeze
 
 def run(*cmd, chdir:)
   out, status = Open3.capture2e(*cmd, chdir: chdir)
@@ -29,7 +29,7 @@ def rust(path, dir)
   avr_only = relative.start_with?(AVR_ONLY)
   host = avr_only ? nil : run("cargo", "clippy", "--workspace", "--all-targets", "--locked", "-q",
                               "--", "-D", "warnings", chdir: dir)
-  return host if host || !(avr_only || AVR_TOO.include?(relative))
+  return host if host || !(avr_only || relative.start_with?(*AVR_TOO))
 
   run("cargo", "clippy", "-q", "--package", "ts26", "--lib", "--bins", "--examples",
       "--release", "--target", "avr-none", "-Zbuild-std=core", "--", "-D", "warnings", chdir: dir)

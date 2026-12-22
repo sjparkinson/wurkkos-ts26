@@ -27,7 +27,7 @@ cargo xtask restore /dev/cu.usbserial-XXXX backup/torch
 ## Using it
 
 - **Off.** 1C turns it on, at the same level each time, and 1H turns it on at the lowest level.
-- **On.** 1C turns it off, and 1H ramps, each 1H going the other way from the last.
+- **On.** 1C turns it off, and 1H ramps, each 1H going the other way from the last. When heat or a low cell has dimmed it, 1H starts from the dimmed level.
 - **Lockout.** 2H locks it from on or off, confirmed with red aux for five seconds, and 2H again unlocks it to off.
 - **Blue** aux shows while it's off, and goes dark when the cell's low.
 - **Yellow** aux for five seconds after a press means the cell's flat.
