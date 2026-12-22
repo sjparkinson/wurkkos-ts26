@@ -72,7 +72,7 @@ Each way found so far that this torch could hurt someone or itself, and what cov
 
 **Hazard.** A broken ADC, a shorted or open PA1, or a reading from a rest.
 
-**Cover.** `battery::plausible` (1.00 to 4.40 V) and `thermal::plausible` reject readings that can't be real. A run of bad voltages is a fault, and a bad temperature drops the thermal ceiling to its floor. Awake, the ADC also reads its own ground four times a second, and a run of results over `sensors::GROUND_MAX`, or none at all, is a fault.
+**Cover.** `battery::plausible` (1.00 to 4.40 V) and `thermal::plausible` reject readings that can't be real. A run of bad voltages is a fault, and a bad temperature drops the thermal ceiling to its floor. Awake, the ADC also reads its own ground four times a second, and a run of results over `sensors::GROUND_MAX`, or none at all, is a fault. A voltage or a temperature that sticks at a plausible value while the ground still reads right has no cover, so H3's or H4's steps never come. The two `known_gap` tests in `src/limits.rs` hold that gap in place.
 
 ### H13. A wrong clock
 
@@ -85,3 +85,9 @@ Each way found so far that this torch could hurt someone or itself, and what cov
 **Hazard.** A switch that chatters, or that actuates twice on one press.
 
 **Cover.** `button::Debounce` counts a change of the switch once two samples in a row show it. After a click that acts as it's let go, `button::Clicks` ignores a press that starts before the switch has been up for `button::GUARD_TICKS`, however long it's held. `button::GUARD_TICKS` is a guess, and chatter that outlasts it is a second click, which toggles the light, or a 2H if it's held.
+
+### H15. A supply too low for the clock
+
+**Hazard.** The chip needs 2.7 V to run at 10 MHz (DS40002204A table 36-3), and brown-out detection is off in the fuses, so under that it can run wrong instead of resetting (AN2747C). A weak or cold cell can sag there under the boost converter's load.
+
+**Cover.** Only part of it. `battery::CUT_BELOW` turns the light off at 2.80 V, but it takes `battery::CUT_SAMPLES` readings a quarter of a second apart, so a faster sag gets past it. The watchdog in H2 catches code that hangs or runs off its timing, and likely not everything else. Turning brown-out detection on takes a fuse write, which nothing in this repo does.
