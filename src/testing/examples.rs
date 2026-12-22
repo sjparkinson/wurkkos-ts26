@@ -170,6 +170,21 @@ pub const EXAMPLES: &[Example] = &[
         "heat:80C 1C 1H:3s wait:120s heat:25C wait:120s",
         Level(150),
     ),
+    ex(
+        "Hot, then 1H",
+        "heat:80C 1C 1H:3s wait:120s 1H:500ms",
+        Level(43),
+    ),
+    ex(
+        "Hot, then 1H, then cool",
+        "heat:80C 1C 1H:3s wait:120s 1H:500ms heat:25C wait:120s",
+        Level(42),
+    ),
+    ex(
+        "Low cell, then 1H twice",
+        "1C cell:2.95V wait:12s 1H:500ms 1H:500ms",
+        Level(30),
+    ),
     ex("A failed check at power-on", "fault 1C", Off),
     ex("A failed check at power-on, 1H", "fault 1H", Off),
     ex(
