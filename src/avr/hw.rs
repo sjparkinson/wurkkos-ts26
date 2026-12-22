@@ -169,7 +169,18 @@ fn prepare_sleep(rest: bool) {
     } else {
         regs::SLPCTRL_SMODE_IDLE
     };
-    write(reg::SLPCTRL_CTRLA, mode | regs::SLPCTRL_SEN);
+    // Unconfirmed on the ATtiny1616: a store straight after another is lost here, DS80000887C.
+    // SAFETY: writes SLPCTRL.CTRLA, no Rust memory and no flags. No `nomem`,
+    // so the stores above stay above it.
+    unsafe {
+        asm!(
+            "nop",
+            "sts {ctrla}, {value}",
+            ctrla = const reg::SLPCTRL_CTRLA,
+            value = in(reg) mode | regs::SLPCTRL_SEN,
+            options(nostack, preserves_flags),
+        );
+    }
 }
 
 pub fn wait_for_tick(rest: bool) -> bool {

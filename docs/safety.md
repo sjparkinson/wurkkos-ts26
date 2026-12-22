@@ -12,7 +12,7 @@ Each way found so far that this torch could hurt someone or itself, and what cov
 
 **Hazard.** The loop stops with PB2 high and the PWM running.
 
-**Cover.** A window watchdog (`hw::start_watchdog`, `watchdog::Pace`) resets the chip, and the next boot is a fault that won't light (`selftest::hung`). At rest the watchdog runs 8 s with no window, and the window is back two ticks after a press. If the 32 kHz oscillator stops with the PWM running, `hw::wait_for_tick` times out after about 104 ms and `main` calls `hw::halt`.
+**Cover.** A window watchdog (`hw::start_watchdog`, `watchdog::Pace`) resets the chip, and the next boot is a fault that won't light (`selftest::hung`). At rest the watchdog runs 8 s with no window, and the window is back two ticks after a press. If the 32 kHz oscillator stops with the PWM running, `hw::wait_for_tick` times out after about 104 ms and `main` calls `hw::halt`. A lost write to the sleep mode, which a sibling chip's errata describes, could stop the PWM the same way, so `hw::prepare_sleep` puts a `nop` first and `cargo xtask hex` refuses an image with a store straight before it.
 
 ### H3. Over-discharge of an unprotected 21700
 

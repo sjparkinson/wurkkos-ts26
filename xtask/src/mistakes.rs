@@ -417,6 +417,13 @@ const MISTAKES: &[Mistake] = &[
         expect: "sleeps with SLPCTRL.SEN clear",
     },
     Mistake {
+        name: "sleep-mode-straight-after-a-store",
+        file: HW,
+        find: "            \"nop\",\n            \"sts {ctrla}, {value}\",\n",
+        replace: "            \"sts {ctrla}, {value}\",\n            \"sts {ctrla}, {value}\",\n",
+        expect: "comes straight after another store",
+    },
+    Mistake {
         name: "sleep-apart-from-sei",
         file: HW,
         find: "asm!(\"sei\", \"sleep\", options(nostack))",
